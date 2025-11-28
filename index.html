@@ -1,0 +1,230 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import fetch_openml
+from sklearn.decomposition import PCA
+from sklearn.manifold import TSNE
+from sklearn.preprocessing import StandardScaler
+import pandas as pd
+
+# Set random seed for reproducibility
+np.random.seed(42)
+
+def load_and_preprocess_data():
+    """Load Fashion-MNIST dataset and flatten images"""
+    print("Loading Fashion-MNIST dataset...")
+
+    # Load Fashion-MNIST dataset
+    fashion_mnist = fetch_openml('Fashion-MNIST', version=1, as_frame=False, parser='auto')
+
+    # Extract features and labels
+    X = fashion_mnist.data
+    y = fashion_mnist.target.astype(int)
+
+    # Fashion-MNIST class names
+    class_names = {
+        0: 'T-shirt/top',
+        1: 'Trouser',
+        2: 'Pullover',
+        3: 'Dress',
+        4: 'Coat',
+        5: 'Sandal',
+        6: 'Shirt',
+        7: 'Sneaker',
+        8: 'Bag',
+        9: 'Ankle boot'
+    }
+
+    print(f"Dataset shape: {X.shape}")
+    print(f"Number of classes: {len(np.unique(y))}")
+
+    # Images are already flattened in Fashion-MNIST, but let's verify
+    print(f"Feature vector length: {X.shape[1]}")
+
+    return X, y, class_names
+
+def apply_pca(X, n_components=50):
+    """Apply PCA for dimensionality reduction"""
+    print(f"\nApplying PCA to reduce to {n_components} components...")
+
+    # Standardize the data
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+
+    # Apply PCA
+    pca = PCA(n_components=n_components, random_state=42)
+    X_pca = pca.fit_transform(X_scaled)
+
+    # Print explained variance ratio for top 5 components
+    print("\nExplained variance ratio for top 5 components:")
+    for i in range(5):
+        print(f"Component {i+1}: {pca.explained_variance_ratio_[i]:.4f} "
+              f"({pca.explained_variance_ratio_[i]*100:.2f}%)")
+
+    # Cumulative explained variance
+    cumulative_variance = np.cumsum(pca.explained_variance_ratio_)
+    print(f"\nCumulative explained variance by first 5 components: {cumulative_variance[4]:.4f} "
+          f"({cumulative_variance[4]*100:.2f}%)")
+    print(f"Total explained variance by {n_components} components: {cumulative_variance[-1]:.4f} "
+          f"({cumulative_variance[-1]*100:.2f}%)")
+
+    return X_pca, pca, scaler
+
+def apply_tsne(X_pca, n_components=2):
+    """Apply t-SNE for further dimensionality reduction"""
+    print(f"\nApplying t-SNE to reduce to {n_components} dimensions...")
+
+    # Use a subset for t-SNE to reduce computation time
+    n_samples = 5000  # Use subset for faster computation
+    indices = np.random.choice(X_pca.shape[0], n_samples, replace=False)
+    X_subset = X_pca[indices]
+    y_subset = y[indices]
+
+    # Apply t-SNE
+    tsne = TSNE(n_components=n_components, random_state=42, perplexity=30)
+    X_tsne = tsne.fit_transform(X_subset)
+
+    print(f"t-SNE transformation completed on {n_samples} samples")
+
+    return X_tsne, y_subset, indices
+
+def plot_comparison(X_pca_2d, X_tsne, y_tsne, class_names):
+    """Create comparison plots for PCA 2D and t-SNE"""
+
+    # Create subplots
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(20, 8))
+
+    # Plot t-SNE results
+    scatter1 = ax1.scatter(X_tsne[:, 0], X_tsne[:, 1], c=y_tsne,
+                          cmap='tab10', alpha=0.7, s=10)
+    ax1.set_title('t-SNE Visualization (2D)\n(PCA 50D → t-SNE 2D)', fontsize=14, fontweight='bold')
+    ax1.set_xlabel('t-SNE Component 1')
+    ax1.set_ylabel('t-SNE Component 2')
+    ax1.grid(True, alpha=0.3)
+
+    # Plot PCA 2D results
+    scatter2 = ax2.scatter(X_pca_2d[:, 0], X_pca_2d[:, 1], c=y_tsne,
+                          cmap='tab10', alpha=0.7, s=10)
+    ax2.set_title('PCA Visualization (2D)\n(Direct PCA to 2D)', fontsize=14, fontweight='bold')
+    ax2.set_xlabel(f'PC1 ({pca_2d.explained_variance_ratio_[0]*100:.1f}% variance)')
+    ax2.set_ylabel(f'PC2 ({pca_2d.explained_variance_ratio_[1]*100:.1f}% variance)')
+    ax2.grid(True, alpha=0.3)
+
+    # Create legend
+    legend_elements = [plt.Line2D([0], [0], marker='o', color='w',
+                                markerfacecolor=plt.cm.tab10(i/10),
+                                markersize=8, label=class_names[i])
+                      for i in range(10)]
+
+    ax1.legend(handles=legend_elements, title='Classes',
+               bbox_to_anchor=(1.05, 1), loc='upper left')
+    ax2.legend(handles=legend_elements, title='Classes',
+               bbox_to_anchor=(1.05, 1), loc='upper left')
+
+    plt.tight_layout()
+    plt.show()
+
+    return fig
+
+def plot_variance_explained(pca):
+    """Plot the cumulative explained variance"""
+    plt.figure(figsize=(10, 6))
+
+    cumulative_variance = np.cumsum(pca.explained_variance_ratio_)
+
+    plt.plot(range(1, len(cumulative_variance) + 1), cumulative_variance,
+             'b-', linewidth=2, label='Cumulative explained variance')
+    plt.axhline(y=0.95, color='r', linestyle='--', alpha=0.7,
+                label='95% variance threshold')
+    plt.axvline(x=50, color='g', linestyle='--', alpha=0.7,
+                label='50 components')
+
+    plt.xlabel('Number of Principal Components')
+    plt.ylabel('Cumulative Explained Variance Ratio')
+    plt.title('PCA: Cumulative Explained Variance vs Number of Components',
+              fontsize=14, fontweight='bold')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    plt.ylim(0, 1)
+    plt.show()
+
+# Main execution
+if _name_ == "_main_":
+    # 1. Load and preprocess data
+    X, y, class_names = load_and_preprocess_data()
+
+    # 2. Apply PCA to reduce to 50 components
+    X_pca_50, pca_50, scaler = apply_pca(X, n_components=50)
+
+    # 3. Apply t-SNE to reduce PCA output to 2D
+    X_tsne, y_tsne, indices = apply_tsne(X_pca_50, n_components=2)
+
+    # 4. Apply direct PCA to 2D for comparison
+    print("\nApplying direct PCA to 2D for comparison...")
+    pca_2d = PCA(n_components=2, random_state=42)
+    X_scaled = scaler.transform(X)
+    X_pca_2d_full = pca_2d.fit_transform(X_scaled)
+    X_pca_2d = X_pca_2d_full[indices]  # Use same subset as t-SNE
+
+    print(f"PCA 2D - PC1 variance: {pca_2d.explained_variance_ratio_[0]:.4f} "
+          f"({pca_2d.explained_variance_ratio_[0]*100:.2f}%)")
+    print(f"PCA 2D - PC2 variance: {pca_2d.explained_variance_ratio_[1]:.4f} "
+          f"({pca_2d.explained_variance_ratio_[1]*100:.2f}%)")
+    print(f"PCA 2D - Total variance: {np.sum(pca_2d.explained_variance_ratio_):.4f} "
+          f"({np.sum(pca_2d.explained_variance_ratio_)*100:.2f}%)")
+
+    # 5. Plot variance explained
+    plot_variance_explained(pca_50)
+
+    # 6. Create comparison plots
+    fig = plot_comparison(X_pca_2d, X_tsne, y_tsne, class_names)
+
+    # 7. Interpretation and analysis
+    print("\n" + "="*80)
+    print("VISUALIZATION RESULTS INTERPRETATION")
+    print("="*80)
+
+    print("\nCLASS SEPARABILITY ANALYSIS:")
+    print("-" * 40)
+
+    # Calculate within-class and between-class distances for interpretation
+    from sklearn.metrics import silhouette_score
+
+    # For t-SNE
+    tsne_silhouette = silhouette_score(X_tsne, y_tsne)
+    print(f"t-SNE Silhouette Score: {tsne_silhouette:.4f}")
+
+    # For PCA 2D
+    pca_silhouette = silhouette_score(X_pca_2d, y_tsne)
+    print(f"PCA 2D Silhouette Score: {pca_silhouette:.4f}")
+
+    print("\nRETAINED VARIANCE ANALYSIS:")
+    print("-" * 40)
+    print(f"PCA 50 components retains: {np.sum(pca_50.explained_variance_ratio_)*100:.2f}% of total variance")
+    print(f"PCA 2 components retains: {np.sum(pca_2d.explained_variance_ratio_)*100:.2f}% of total variance")
+
+    print("\nKEY OBSERVATIONS:")
+    print("-" * 40)
+    print("1. t-SNE Visualization:")
+    print("   - Better class separation and distinct clusters")
+    print("   - Non-linear relationships are preserved")
+    print("   - Similar items (e.g., different types of footwear) may cluster closer")
+    print("   - Higher silhouette score indicates better cluster definition")
+
+    print("\n2. PCA 2D Visualization:")
+    print("   - Linear projection that maximizes variance")
+    print("   - Limited to capturing linear relationships")
+    print("   - Lower silhouette score suggests overlapping classes")
+    print("   - Preserves global structure but may mix similar classes")
+
+    print("\n3. Trade-offs:")
+    print("   - t-SNE: Better for visualization but computationally expensive")
+    print("   - PCA: More interpretable components, preserves variance efficiently")
+    print("   - PCA 50D + t-SNE: Combines efficient dimensionality reduction with")
+    print("     non-linear visualization capabilities")
+
+    print("\nRECOMMENDATIONS:")
+    print("-" * 40)
+    print("• Use PCA when: Interpretability and variance preservation are key")
+    print("• Use t-SNE when: Visualization and cluster discovery are primary goals")
+    print("• Combined approach: PCA for initial reduction + t-SNE for final visualization")
+    print("  provides good balance of efficiency and visualization quality")
